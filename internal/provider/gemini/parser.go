@@ -22,14 +22,11 @@ var (
 	followUpMarker = regexp.MustCompile(`(?s)\s*<FollowUp\b.*$`)
 )
 
-// hasImageGenerationMarker reports whether a raw Gemini RPC payload carries
-// generated-image content (text marker, <Image/> tag, or candidate[12] attachment).
+// hasImageGenerationMarker reports whether a raw Gemini RPC payload carries a
+// generated-image marker. Gemini image generation is no longer supported, so
+// only textual markers are retained for diagnostics.
 func hasImageGenerationMarker(raw string) bool {
-	if imageGenerationMarker.MatchString(raw) || imageTagMarker.MatchString(raw) {
-		return true
-	}
-	_, err := extractGeneratedImageURL(raw)
-	return err == nil
+	return imageGenerationMarker.MatchString(raw) || imageTagMarker.MatchString(raw)
 }
 
 // DiagnoseEmptyResponse builds an empty_response error that distinguishes an

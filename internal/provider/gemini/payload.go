@@ -12,17 +12,16 @@ import (
 const geminiPayloadSlots = 97
 
 type webModelConfig struct {
-	hex   string
-	mode  int
-	image bool
+	hex  string
+	mode int
 }
 
 var webModels = map[string]webModelConfig{
 	// Hex ids are the ones the signed-in Gemini web picker reports
 	// (data-mode-id), verified 2026-11-13.
-	"gemini-4-hydrogen":     {hex: "56fdd199312815e2", mode: 1, image: true},
-	"gemini-3.8-flash":      {hex: "56fdd199312815e2", mode: 1, image: true},
-	"gemini-3.6-flash":      {hex: "56fdd199312815e2", mode: 1, image: true},
+	"gemini-4-hydrogen":     {hex: "56fdd199312815e2", mode: 1},
+	"gemini-3.8-flash":      {hex: "56fdd199312815e2", mode: 1},
+	"gemini-3.6-flash":      {hex: "56fdd199312815e2", mode: 1},
 	"gemini-3.5-flash-lite": {hex: "8c46e95b1a07cecc", mode: 6},
 	"gemini-3.1-pro":        {hex: "e6fa609c3fa255c0", mode: 3},
 	"gemini-4-carbon":       {hex: "797f3d0293f288ad", mode: 3},

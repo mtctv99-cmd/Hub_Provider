@@ -276,8 +276,6 @@ type ChatRequest struct {
 	MaxTokens       int           `json:"max_tokens,omitempty"`
 	Stop            []string      `json:"stop,omitempty"`
 	Upstream        UpstreamState `json:"upstream,omitempty"`
-	// ImageGeneration asks the adapter to produce an image instead of text.
-	ImageGeneration bool `json:"image_generation,omitempty"`
 }
 
 func (r ChatRequest) HasImages() bool {

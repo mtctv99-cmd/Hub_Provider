@@ -52,6 +52,13 @@ func (mockSource) List(context.Context, string) ([]identity.Credential, error) {
 }
 func (mockSource) ReadSecret(context.Context, string) ([]byte, error) { return nil, nil }
 
+func postChat(t *testing.T, h *Handler, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRecorder()
+	h.ChatCompletions(r, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
+	return r
+}
+
 func testHandler() *Handler {
 	models := scheduler.NewModelRegistry()
 	_ = models.Register(scheduler.ModelSpec{ID: "mock-chat", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityStreaming}, TimeoutSec: 10})

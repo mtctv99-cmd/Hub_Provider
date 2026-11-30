@@ -29,24 +29,23 @@ func TestPayloadHasFReqAnd69Slots(t *testing.T) {
 
 func TestWebModelCatalogMatchesUpstreamPicker(t *testing.T) {
 	want := map[string]struct {
-		hex   string
-		mode  int
-		image bool
+		hex  string
+		mode int
 	}{
-		"gemini-4-hydrogen":     {"56fdd199312815e2", 1, true},
-		"gemini-3.8-flash":      {"56fdd199312815e2", 1, true},
-		"gemini-3.6-flash":      {"56fdd199312815e2", 1, true},
-		"gemini-3.5-flash-lite": {"8c46e95b1a07cecc", 6, false},
-		"gemini-3.1-pro":        {"e6fa609c3fa255c0", 3, false},
-		"gemini-4-carbon":       {"797f3d0293f288ad", 3, false},
-		"gemini-4-argon":        {"95a4c0abcba24364", 8, false},
+		"gemini-4-hydrogen":     {"56fdd199312815e2", 1},
+		"gemini-3.8-flash":      {"56fdd199312815e2", 1},
+		"gemini-3.6-flash":      {"56fdd199312815e2", 1},
+		"gemini-3.5-flash-lite": {"8c46e95b1a07cecc", 6},
+		"gemini-3.1-pro":        {"e6fa609c3fa255c0", 3},
+		"gemini-4-carbon":       {"797f3d0293f288ad", 3},
+		"gemini-4-argon":        {"95a4c0abcba24364", 8},
 	}
 	for id, expect := range want {
 		got, ok := webModels[id]
 		if !ok {
 			t.Fatalf("%s missing from webModels", id)
 		}
-		if got.hex != expect.hex || got.mode != expect.mode || got.image != expect.image {
+		if got.hex != expect.hex || got.mode != expect.mode {
 			t.Fatalf("%s = %+v, want %+v", id, got, expect)
 		}
 	}

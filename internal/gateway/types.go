@@ -20,7 +20,6 @@ type ChatCompletionRequest struct {
 	Stop            []string           `json:"stop,omitempty"`
 	N               int                `json:"n,omitempty"`
 	Modalities      []string           `json:"modalities,omitempty"`
-	ImageGeneration bool               `json:"image_generation,omitempty"`
 	ResponseFormat  *ResponseFormat    `json:"response_format,omitempty"`
 	// Logprobs/TopLogprobs/ParallelToolCalls are declared only so the gateway can
 	// reject the values it cannot honour. false/0 mean "not requested", so only

@@ -94,3 +94,24 @@ func TestGemini38FlashDeclaresReasoning(t *testing.T) {
 	}
 	t.Fatal("gemini-3.8-flash does not declare reasoning support")
 }
+
+func TestGeminiImageGenerationRemoved(t *testing.T) {
+	cfg, err := Load("../../config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.Models["gemini-image"]; ok {
+		t.Fatal("gemini-image alias must not be configured")
+	}
+	for _, id := range []string{"gemini-3.8-flash", "gemini-3.6-flash"} {
+		spec, ok := cfg.Models[id]
+		if !ok {
+			t.Fatalf("%s missing from models.yaml", id)
+		}
+		for _, capability := range spec.Capabilities {
+			if capability == "image_generation" {
+				t.Fatalf("%s must not declare image_generation", id)
+			}
+		}
+	}
+}

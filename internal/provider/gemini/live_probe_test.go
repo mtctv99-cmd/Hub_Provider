@@ -40,7 +40,7 @@ func quoteJSON(s string) string {
 func runLiveProbe(t *testing.T, adapter *Adapter, cookie, label, hex string, mode int, effort, prompt string) {
 	t.Helper()
 	id := "probe-" + label
-	webModels[id] = webModelConfig{hex: hex, mode: mode, image: true}
+	webModels[id] = webModelConfig{hex: hex, mode: mode}
 	defer delete(webModels, id)
 
 	secret := []byte(`{"cookie":` + quoteJSON(cookie) + `}`)
