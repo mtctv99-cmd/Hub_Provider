@@ -52,13 +52,6 @@ func (mockSource) List(context.Context, string) ([]identity.Credential, error) {
 }
 func (mockSource) ReadSecret(context.Context, string) ([]byte, error) { return nil, nil }
 
-func postChat(t *testing.T, h *Handler, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	r := httptest.NewRecorder()
-	h.ChatCompletions(r, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
-	return r
-}
-
 func testHandler() *Handler {
 	models := scheduler.NewModelRegistry()
 	_ = models.Register(scheduler.ModelSpec{ID: "mock-chat", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityStreaming}, TimeoutSec: 10})
@@ -722,5 +715,50 @@ func TestStopSequencesAreBounded(t *testing.T) {
 	anthropicMany := `{"model":"mock-chat","max_tokens":16,"messages":[{"role":"user","content":"hi"}],"stop_sequences":["a","b","c","d","e"]}`
 	if status, body := post("/v1/messages", anthropicMany); status != http.StatusBadRequest || !strings.Contains(body, "invalid_stop") {
 		t.Fatalf("anthropic too many stop: status=%d body=%s", status, body)
+	}
+}
+
+type providerAwareCredSource struct{}
+
+func (providerAwareCredSource) List(_ context.Context, domain string) ([]identity.Credential, error) {
+	if domain == "gemini_web" {
+		return []identity.Credential{{ID: "g1", Domain: "gemini_web", Status: identity.StatusHealthy, MaxConcurrency: 1}}, nil
+	}
+	return nil, nil
+}
+func (providerAwareCredSource) ReadSecret(context.Context, string) ([]byte, error) { return nil, nil }
+
+func TestModelsListAvailabilityReflectsCredentials(t *testing.T) {
+	models := scheduler.NewModelRegistry()
+	_ = models.Register(scheduler.ModelSpec{ID: "gemini-4-neon", Provider: "gemini_web", Capabilities: []provider.Capability{provider.CapabilityChat}, TimeoutSec: 30})
+	_ = models.Register(scheduler.ModelSpec{ID: "gemini-auto", Provider: "gemini_web", GuestAllowed: true, Capabilities: []provider.Capability{provider.CapabilityChat}, TimeoutSec: 30})
+	_ = models.Register(scheduler.ModelSpec{ID: "copilot-chat", Provider: "copilot_ws", Capabilities: []provider.Capability{provider.CapabilityChat}, TimeoutSec: 90})
+	_ = models.Register(scheduler.ModelSpec{ID: "muse-image", Provider: "meta_web", Capabilities: []provider.Capability{provider.CapabilityImage}, TimeoutSec: 90})
+	_ = models.Register(scheduler.ModelSpec{ID: "mock-guest-only", Provider: "copilot_ws", GuestAllowed: true, Capabilities: []provider.Capability{provider.CapabilityChat}, TimeoutSec: 30})
+
+	h := NewHandler(&scheduler.Dispatcher{Models: models, Credentials: providerAwareCredSource{}}, models)
+	r := httptest.NewRecorder()
+	h.ModelsList(r, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	if r.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+	}
+	var payload struct {
+		Data []struct {
+			ID        string `json:"id"`
+			Available bool   `json:"available"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, m := range payload.Data {
+		got[m.ID] = m.Available
+	}
+	if !got["gemini-4-neon"] || !got["gemini-auto"] || !got["mock-guest-only"] {
+		t.Fatalf("expected credentialed/guest models available, got=%v", got)
+	}
+	if got["copilot-chat"] || got["muse-image"] {
+		t.Fatalf("expected empty-credential models unavailable, got=%v", got)
 	}
 }

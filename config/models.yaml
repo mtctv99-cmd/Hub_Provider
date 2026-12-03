@@ -1,47 +1,63 @@
 # failover_to is applied to non-stream chat requests. Streaming requests keep one
 # upstream stream and fail closed instead of switching mid-SSE response.
 models:
+  gemini-auto:
+    provider: gemini_web
+    capabilities: [chat, streaming, vision]
+    guest: true
+    failover_to: [gemini-4-hydrogen]
+    timeout_sec: 30
   gemini-3.8-flash:
     provider: gemini_web
-    capabilities: [chat, streaming, vision, reasoning]
+    capabilities: [chat, streaming, vision, reasoning, image_generation]
     failover_to: [gemini-4-hydrogen]
     timeout_sec: 30
   # Upstream Gemini web tier names (picker labels), same hex as gemini-3.8-flash.
   gemini-4-hydrogen:
     provider: gemini_web
-    capabilities: [chat, streaming, vision, reasoning]
-    failover_to: [gemini-3.5-flash-lite]
+    capabilities: [chat, streaming, vision, reasoning, image_generation]
+    failover_to: [gemini-auto]
     timeout_sec: 30
+  gemini-4-neon:
+    provider: gemini_web
+    capabilities: [chat, streaming, reasoning, vision]
+    failover_to: [gemini-4-hydrogen]
+    timeout_sec: 60
   # Chế độ tạo ảnh kiểu toggle của Gemini web: gọi model này là mọi lượt đều
   # render ảnh, và giữ X-Session-ID để nối tiếp cùng hội thoại/phong cách.
+  gemini-image:
+    provider: gemini_web
+    base_model: gemini-3.8-flash
+    capabilities: [chat, streaming, image_generation]
+    timeout_sec: 120
+    image_mode: true
   # Same upstream model id as gemini-3.8-flash (verified 2026-11-13); kept as an
   # alias for existing clients.
   gemini-3.6-flash:
     provider: gemini_web
-    capabilities: [chat, streaming, vision, reasoning]
+    capabilities: [chat, streaming, vision, reasoning, image_generation]
     failover_to: [gemini-4-hydrogen]
     timeout_sec: 30
   gemini-4-argon:
     provider: gemini_web
     capabilities: [chat, streaming, reasoning, vision]
-    # Upstream mode 8 stalls on most prompts; fail fast instead of holding a lease 15 min.
     failover_to: [gemini-4-hydrogen]
-    timeout_sec: 30
+    timeout_sec: 60
   gemini-3.1-pro:
     provider: gemini_web
     capabilities: [chat, streaming, reasoning, vision]
     failover_to: [gemini-4-hydrogen]
-    timeout_sec: 30
+    timeout_sec: 60
   # Deepest tier the signed-in picker still lists (upsell-gated in the UI).
   gemini-4-carbon:
     provider: gemini_web
     capabilities: [chat, streaming, reasoning, vision]
-    failover_to: [gemini-4-hydrogen]
-    timeout_sec: 30
+    failover_to: [gemini-4-neon, gemini-4-hydrogen]
+    timeout_sec: 60
   gemini-3.5-flash-lite:
     provider: gemini_web
     capabilities: [chat, streaming, vision]
-    # Best accuracy/latency tier; occasional upstream stalls need headroom.
+    # Legacy alias for Gemini Auto; occasional upstream stalls need headroom.
     guest: true
     failover_to: [gemini-4-hydrogen]
     timeout_sec: 30

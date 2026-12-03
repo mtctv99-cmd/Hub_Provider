@@ -115,6 +115,14 @@ func (d *Dispatcher) chatWithFailover(ctx context.Context, req provider.ChatRequ
 		if fallback == "" || visited[fallback] {
 			continue
 		}
+		// An image request must not fail over to a text-only model: that would
+		// turn a generation failure into a misleading 400 from the fallback.
+		if req.ImageGeneration {
+			fallbackSpec, ok := d.Models.Get(fallback)
+			if !ok || !contains(fallbackSpec.Capabilities, provider.CapabilityImage) {
+				continue
+			}
+		}
 		candidate := req
 		candidate.Model = fallback
 		if response, fallbackErr := d.chatWithFailover(ctx, candidate, visited); fallbackErr == nil {

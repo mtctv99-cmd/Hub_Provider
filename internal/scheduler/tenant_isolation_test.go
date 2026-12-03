@@ -113,6 +113,45 @@ func TestNamespaceSessionRejectsForeignPrefixAndKeepsLegacyKey(t *testing.T) {
 	}
 }
 
+// Image sessions must be tenant-scoped too: the same X-Session-ID on another
+// key must not continue the first key's Gemini conversation or credential.
+func TestTenantSessionNamespaceIsolationImage(t *testing.T) {
+	sessions := session.New(0, 0)
+	models := NewModelRegistry()
+	_ = models.Register(ModelSpec{ID: "img", Provider: "test", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityImage}, TimeoutSec: 5})
+	adapter := &imageChatAdapter{data: []byte("png"), returnUpstrm: provider.UpstreamState{ConversationID: "c_img_a"}}
+	d := &Dispatcher{
+		Models:      models,
+		Sessions:    sessions,
+		Credentials: &trackingSource{creds: []identity.Credential{{ID: "c1", Domain: "test", Status: identity.StatusHealthy, MaxConcurrency: 2}}},
+		Adapters:    mapRegistry{"test": adapter},
+		Leases:      NewLeaseManager(),
+		Breakers:    NewBreakerRegistry(),
+	}
+	ctxA := tenant.WithID(context.Background(), "tenant-a")
+	ctxB := tenant.WithID(context.Background(), "tenant-b")
+
+	if _, err := d.Image(ctxA, provider.ImageRequest{Model: "img", Prompt: "cat", SessionID: "shared"}); err != nil {
+		t.Fatalf("tenant A image failed: %v", err)
+	}
+	adapter.returnUpstrm = provider.UpstreamState{ConversationID: "c_img_b"}
+	if _, err := d.Image(ctxB, provider.ImageRequest{Model: "img", Prompt: "cat", SessionID: "shared"}); err != nil {
+		t.Fatalf("tenant B image failed: %v", err)
+	}
+	if adapter.lastImage == nil || !adapter.lastImage.Upstream.Empty() {
+		t.Fatalf("tenant B read tenant A image conversation: %+v", adapter.lastImage)
+	}
+
+	bindA, okA := sessions.Get(namespaceSession(ctxA, "shared"))
+	bindB, okB := sessions.Get(namespaceSession(ctxB, "shared"))
+	if !okA || !okB {
+		t.Fatalf("missing image tenant bindings: A=%v B=%v", okA, okB)
+	}
+	if bindA.UpstreamConversationID != "c_img_a" || bindB.UpstreamConversationID != "c_img_b" {
+		t.Fatalf("image bindings not isolated: A=%+v B=%+v", bindA, bindB)
+	}
+}
+
 type recordingVideoAdapter struct {
 	countAdapter
 	lastVideo provider.VideoRequest

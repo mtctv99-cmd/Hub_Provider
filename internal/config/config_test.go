@@ -95,23 +95,34 @@ func TestGemini38FlashDeclaresReasoning(t *testing.T) {
 	t.Fatal("gemini-3.8-flash does not declare reasoning support")
 }
 
-func TestGeminiImageGenerationRemoved(t *testing.T) {
+func TestGeminiImageGenerationEnabled(t *testing.T) {
 	cfg, err := Load("../../config")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := cfg.Models["gemini-image"]; ok {
-		t.Fatal("gemini-image alias must not be configured")
+	alias, ok := cfg.Models["gemini-image"]
+	if !ok || !alias.ImageMode {
+		t.Fatalf("gemini-image alias missing or image_mode=false: %+v", alias)
 	}
-	for _, id := range []string{"gemini-3.8-flash", "gemini-3.6-flash"} {
+	for _, id := range []string{"gemini-auto", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro", "gemini-image"} {
+		if _, ok := cfg.Models[id]; !ok {
+			t.Fatalf("%s missing from models.yaml", id)
+		}
+	}
+	for _, id := range []string{"gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-image"} {
 		spec, ok := cfg.Models[id]
 		if !ok {
 			t.Fatalf("%s missing from models.yaml", id)
 		}
+		found := false
 		for _, capability := range spec.Capabilities {
 			if capability == "image_generation" {
-				t.Fatalf("%s must not declare image_generation", id)
+				found = true
+				break
 			}
+		}
+		if !found {
+			t.Fatalf("%s missing image_generation capability", id)
 		}
 	}
 }

@@ -503,11 +503,15 @@ func piperLanguage(voiceID string) string {
 	}
 }
 
-func (h *Handler) tiktokReady() bool {
-	if h.Credentials == nil {
+func (h *Handler) providerHasCredential(providerName string) bool {
+	source := h.Credentials
+	if source == nil && h.Dispatcher != nil {
+		source = h.Dispatcher.Credentials
+	}
+	if source == nil {
 		return false
 	}
-	creds, err := h.Credentials.List(context.Background(), "tiktok_api")
+	creds, err := source.List(context.Background(), providerName)
 	if err != nil {
 		return false
 	}
@@ -517,6 +521,10 @@ func (h *Handler) tiktokReady() bool {
 		}
 	}
 	return false
+}
+
+func (h *Handler) tiktokReady() bool {
+	return h.providerHasCredential("tiktok_api")
 }
 
 func (h *Handler) TTSGenerate(w http.ResponseWriter, r *http.Request) {

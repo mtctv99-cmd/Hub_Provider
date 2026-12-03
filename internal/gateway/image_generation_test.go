@@ -117,6 +117,106 @@ func TestImageGenerationNonImageModelReturns400(t *testing.T) {
 	}
 }
 
+type countingChatMock struct {
+	imageMock
+	calls int
+	data  []byte
+}
+
+func (m *countingChatMock) Chat(context.Context, provider.ChatRequest, []byte) (provider.ChatResponse, error) {
+	m.calls++
+	return provider.ChatResponse{ID: "id", Model: "mock", Content: "here it is", ImageData: m.data, ImageMIME: "image/png"}, nil
+}
+
+func postChat(t *testing.T, h *Handler, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRecorder()
+	h.ChatCompletions(r, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
+	return r
+}
+
+func TestChatImageGenerationRejectsNonImageModel(t *testing.T) {
+	mock := &countingChatMock{}
+	h := newImageTestHandler(t, []scheduler.ModelSpec{{ID: "chat-only", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat}, TimeoutSec: 5}}, mock, nil)
+	r := postChat(t, h, `{"model":"chat-only","messages":[{"role":"user","content":"draw a cat"}],"image_generation":true}`)
+	if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "unsupported_capability") {
+		t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+	}
+	if mock.calls != 0 {
+		t.Fatalf("adapter Chat called %d times for a rejected request", mock.calls)
+	}
+}
+
+func TestChatImageGenerationStreams(t *testing.T) {
+	store := newImageStore(t)
+	h := newImageTestHandler(t, []scheduler.ModelSpec{{ID: "img", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityImage}, TimeoutSec: 5}}, &countingChatMock{data: []byte("png")}, store)
+	r := postChat(t, h, `{"model":"img","messages":[{"role":"user","content":"draw a cat"}],"image_generation":true,"stream":true}`)
+	body := r.Body.String()
+	if r.Code != http.StatusOK || !strings.HasPrefix(r.Header().Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("status=%d content-type=%q body=%s", r.Code, r.Header().Get("Content-Type"), body)
+	}
+	if !strings.Contains(body, "data:image/png;base64,cG5n") || !strings.Contains(body, "image_url") || !strings.Contains(body, "/v1/files/") || !strings.Contains(body, "[DONE]") {
+		t.Fatalf("stream body=%s", body)
+	}
+}
+
+func TestChatImageGenerationRequiresPrompt(t *testing.T) {
+	h := newImageTestHandler(t, []scheduler.ModelSpec{{ID: "img", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityImage}, TimeoutSec: 5}}, &countingChatMock{}, nil)
+	r := postChat(t, h, `{"model":"img","messages":[{"role":"user","content":"  "}],"image_generation":true}`)
+	if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "missing_parameter") {
+		t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+	}
+}
+
+func TestChatImageGenerationReturnsURL(t *testing.T) {
+	store := newImageStore(t)
+	h := newImageTestHandler(t, []scheduler.ModelSpec{{ID: "img", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityImage}, TimeoutSec: 5}}, &countingChatMock{data: []byte("png")}, store)
+	r := postChat(t, h, `{"model":"img","messages":[{"role":"user","content":"draw a cat"}],"image_generation":true}`)
+	body := r.Body.String()
+	if r.Code != http.StatusOK || !strings.Contains(body, "/v1/files/") {
+		t.Fatalf("status=%d body=%s", r.Code, body)
+	}
+	var payload ChatCompletionResponse
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Choices) == 0 || payload.Choices[0].Message == nil || len(payload.Choices[0].Message.Images) != 1 {
+		t.Fatalf("chat response missing message.images: %s", body)
+	}
+	imageURL := payload.Choices[0].Message.Images[0].ImageURL
+	if payload.Choices[0].Message.Images[0].Type != "image_url" || imageURL == nil || imageURL.URL != "data:image/png;base64,cG5n" {
+		t.Fatalf("unexpected image shape: %+v", payload.Choices[0].Message.Images[0])
+	}
+	entries, err := os.ReadDir(store.Root())
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("stored files=%d err=%v", len(entries), err)
+	}
+}
+
+func TestChatImageGenerationModalitiesTrigger(t *testing.T) {
+	h := newImageTestHandler(t, []scheduler.ModelSpec{{ID: "img", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityImage}, TimeoutSec: 5}}, &countingChatMock{data: []byte("png")}, newImageStore(t))
+	r := postChat(t, h, `{"model":"img","messages":[{"role":"user","content":"draw a cat"}],"modalities":["text","image"]}`)
+	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "data:image/png;base64,cG5n") {
+		t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+	}
+}
+
+func TestChatImageGenerationToolTrigger(t *testing.T) {
+	h := newImageTestHandler(t, []scheduler.ModelSpec{{ID: "img", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityImage}, TimeoutSec: 5}}, &countingChatMock{data: []byte("png")}, newImageStore(t))
+	r := postChat(t, h, `{"model":"img","messages":[{"role":"user","content":"draw a cat"}],"tools":[{"type":"image_generation"}]}`)
+	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "data:image/png;base64,cG5n") {
+		t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+	}
+}
+
+func TestChatImageStoreFailure(t *testing.T) {
+	h := newImageTestHandler(t, []scheduler.ModelSpec{{ID: "img", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityChat, provider.CapabilityImage}, TimeoutSec: 5}}, &countingChatMock{data: []byte("png")}, nil)
+	r := postChat(t, h, `{"model":"img","messages":[{"role":"user","content":"draw a cat"}],"image_generation":true}`)
+	if r.Code != http.StatusServiceUnavailable || !strings.Contains(r.Body.String(), "image_storage_unavailable") {
+		t.Fatalf("status=%d body=%s", r.Code, r.Body.String())
+	}
+}
+
 func TestModelsListExposesCapabilities(t *testing.T) {
 	h := newImageTestHandler(t, []scheduler.ModelSpec{
 		{ID: "img", Provider: "mock", Capabilities: []provider.Capability{provider.CapabilityImage}, TimeoutSec: 5},

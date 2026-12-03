@@ -384,7 +384,7 @@ func (h *Handler) modelAvailable(spec scheduler.ModelSpec) bool {
 		}
 	}
 
-	if spec.Provider == "tiktok_api" && !h.tiktokReady() {
+	if !spec.GuestAllowed && !h.providerHasCredential(spec.Provider) {
 		return false
 	}
 	return true
@@ -424,6 +424,14 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	setAccessLogModel(r, req.Model)
 	if !h.applyReasoningAlias(w, req.Model, &req.ReasoningEffort) {
 		return
+	}
+	wantsImage := wantsImageGeneration(req)
+	if !wantsImage && h.Models != nil {
+		// An image-mode model (e.g. gemini-image) renders every turn, mirroring
+		// Gemini web's image toggle without clients sending a flag.
+		if spec, ok := h.Models.Get(req.Model); ok && spec.ImageMode {
+			wantsImage = true
+		}
 	}
 	hasImages := false
 	for _, message := range req.Messages {
@@ -465,6 +473,31 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dispatchModel := req.Model
+	if wantsImage {
+		if h.Models == nil {
+			writeError(w, http.StatusBadRequest, "requested capability unsupported by provider", "provider_error", "unsupported_capability")
+			return
+		}
+		if !h.Models.HasCapability(req.Model, provider.CapabilityImage) {
+			// Gemini web exposes image generation as a tool: with the toggle on,
+			// the selected chat model does not matter. Mirror that instead of
+			// rejecting the request, by dispatching to the provider's image model.
+			alt, ok := h.imageModelFor(req.Model)
+			if !ok {
+				writeError(w, http.StatusBadRequest, "requested capability unsupported by provider", "provider_error", "unsupported_capability")
+				return
+			}
+			dispatchModel = alt
+		}
+		if hasImages {
+			writeError(w, http.StatusBadRequest, "image-to-image generation is not supported", "invalid_request_error", "unsupported_option")
+			return
+		}
+		if lastUserMessageText(req.Messages) == "" {
+			writeError(w, http.StatusBadRequest, "image generation requires a user prompt", "invalid_request_error", "missing_parameter")
+			return
+		}
+	}
 	ctx := r.Context()
 	sessionID := strings.TrimSpace(r.Header.Get("X-Session-ID"))
 	if len(sessionID) > 256 {
@@ -474,7 +507,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if sessionID != "" {
 		w.Header().Set("X-Session-ID", sessionID)
 	}
-	chatReq := provider.ChatRequest{Model: dispatchModel, ReasoningEffort: req.ReasoningEffort, SessionID: sessionID, Messages: req.Messages, Tools: req.Tools, ToolChoice: req.ToolChoice, Stream: req.Stream, Temperature: req.Temperature, MaxTokens: req.MaxTokens, Stop: req.Stop}
+	chatReq := provider.ChatRequest{Model: dispatchModel, ReasoningEffort: req.ReasoningEffort, SessionID: sessionID, Messages: req.Messages, Tools: req.Tools, ToolChoice: req.ToolChoice, Stream: req.Stream, Temperature: req.Temperature, MaxTokens: req.MaxTokens, Stop: req.Stop, ImageGeneration: wantsImage}
 	isWorkerModel := false
 	if spec, ok := h.Models.Get(req.Model); ok && (spec.Provider == "google_colab" || spec.Provider == "vllm") {
 		isWorkerModel = true
@@ -483,7 +516,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	// Structured output is a gateway-side prompt+validation shim: web upstreams
 	// have no native support, and the worker/image paths ignore response_format.
-	structured := format.kind != "" && !isWorkerModel
+	structured := format.kind != "" && !wantsImage && !isWorkerModel
 	if structured {
 		chatReq.Messages = applyResponseFormat(chatReq.Messages, format)
 	}
@@ -525,6 +558,10 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream {
+		if wantsImage {
+			h.streamImageChat(w, ctx, chatReq, r.Header.Get("X-Request-ID"), started)
+			return
+		}
 		h.streamChat(w, ctx, chatReq, r.Header.Get("X-Request-ID"), started, req.StreamOptions != nil && req.StreamOptions.IncludeUsage)
 		return
 	}
@@ -1293,6 +1330,23 @@ func (h *Handler) imageModelFor(model string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func wantsImageGeneration(req ChatCompletionRequest) bool {
+	if req.ImageGeneration {
+		return true
+	}
+	for _, modality := range req.Modalities {
+		if strings.EqualFold(strings.TrimSpace(modality), "image") {
+			return true
+		}
+	}
+	for _, tool := range req.Tools {
+		if strings.EqualFold(strings.TrimSpace(tool.Type), "image_generation") {
+			return true
+		}
+	}
+	return false
 }
 
 func lastUserMessageText(messages []provider.Message) string {
