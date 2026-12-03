@@ -574,10 +574,12 @@ h2 { font-size: 22px; letter-spacing: -0.035em; color: #17202b; margin-bottom: 4
 .provider-state.running strong { color: #ea580c; }
 .provider-state.paused strong { color: #d97706; }
 .provider-state.down strong { color: #dc2626; }
+.provider-state.unconfigured strong { color: #64748b; }
 .status-dot.idle { background: #16a34a; box-shadow: 0 0 6px rgba(22, 163, 74, .45); }
 .status-dot.running { background: #ea580c; box-shadow: 0 0 6px rgba(234, 88, 12, .45); }
 .status-dot.paused { background: #d97706; }
 .status-dot.down { background: #dc2626; }
+.status-dot.unconfigured { background: #94a3b8; }
 
 .status-dot.healthy { background: var(--green); box-shadow: 0 0 6px var(--green); }
 .status-dot.partial { background: var(--amber); box-shadow: 0 0 6px var(--amber); }

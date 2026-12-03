@@ -230,14 +230,16 @@ function renderBreakers(status) {
 }
 
 function providerState(c) {
-  if (!c) return { label: 'CHƯA CẤU HÌNH', tone: 'idle' };
+  if (!c) return { label: 'CHƯA CẤU HÌNH', tone: 'unconfigured' };
   const status = normStatus(c.status);
   const active = Number(c.active_leases || 0);
   if (['disabled', 'expired'].includes(status)) return { label: 'SẬP', tone: 'down' };
   if (['auth-required', 'unconfigured'].includes(status)) return { label: 'CẦN AUTH', tone: 'paused' };
   if (['cooldown', 'rate-limited'].includes(status)) return { label: 'TẠM DỪNG', tone: 'paused' };
+  if (status === 'degraded') return { label: 'SUY GIẢM', tone: 'paused' };
   if (active > 0) return { label: 'ĐANG CHẠY', tone: 'running' };
-  return { label: 'ĐANG RẢNH', tone: 'idle' };
+  if (status === 'healthy') return { label: 'SẴN SÀNG', tone: 'idle' };
+  return { label: String(c.status || 'UNKNOWN').toUpperCase(), tone: 'paused' };
 }
 
 function credentialSummary(creds) {
@@ -266,21 +268,30 @@ function renderAccounts(accounts = []) {
     const creds = a.credentials || [];
     const geminiCred = creds.find(c => c.domain === 'gemini_web');
     const colabCred = creds.find(c => c.domain === 'google_colab');
-    const targetCred = geminiCred || creds[0] || {};
+    const deepseekCred = creds.find(c => c.domain === 'deepseek_web');
     const geminiState = providerState(geminiCred);
-    const colabState = providerState(colabCred);
+    const badges = [
+      `<span class="provider-state ${geminiState.tone}" title="Gemini: ${geminiState.label}"><span class="status-dot ${geminiState.tone}"></span>Gemini <strong>${geminiState.label}</strong></span>`
+    ];
+    if (colabCred) {
+      const colabState = providerState(colabCred);
+      badges.push(`<span class="provider-state ${colabState.tone}" title="Colab: ${colabState.label}"><span class="status-dot ${colabState.tone}"></span>Colab <strong>${colabState.label}</strong></span>`);
+    }
+    if (deepseekCred) {
+      const dsState = providerState(deepseekCred);
+      badges.push(`<span class="provider-state ${dsState.tone}" title="DeepSeek: ${dsState.label}"><span class="status-dot ${dsState.tone}"></span>DeepSeek <strong>${dsState.label}</strong></span>`);
+    }
     return `
       <article class="account-card unified-account-card">
         <div class="account-card-main">
           <div class="account-primary-info">
             <h3 class="account-email">${esc(id.email || id.id)}</h3>
             <div class="account-badges">
-              <span class="provider-state ${geminiState.tone}" title="Gemini: ${geminiState.label}"><span class="status-dot ${geminiState.tone}"></span>Gemini</span>
-              <span class="provider-state ${colabState.tone}" title="Colab: ${colabState.label}"><span class="status-dot ${colabState.tone}"></span>Colab</span>
+              ${badges.join('')}
             </div>
           </div>
           <div class="account-actions-group">
-            ${targetCred.id ? `<button class="icon-button" data-credential-browser="${esc(targetCred.id)}" title="Mở Chrome Profile">${icon('open')}</button><button class="icon-button" data-credential-refresh="${esc(targetCred.id)}" title="Làm mới qua CDP">${icon('refresh')}</button><button class="icon-button" data-credential-disable="${esc(targetCred.id)}" title="Vô hiệu hóa">${icon('disable')}</button>` : ''}
+            ${geminiCred?.id ? `<button class="icon-button" data-credential-browser="${esc(geminiCred.id)}" title="Mở Chrome Profile">${icon('open')}</button><button class="icon-button" data-credential-refresh="${esc(geminiCred.id)}" title="Làm mới qua CDP">${icon('refresh')}</button><button class="icon-button" data-credential-disable="${esc(geminiCred.id)}" title="Vô hiệu hóa">${icon('disable')}</button>` : ''}
             <button class="icon-button danger" data-account-delete="${esc(id.id)}" title="Xóa tài khoản">${icon('trash')}</button>
           </div>
         </div>
@@ -324,17 +335,21 @@ function formatCooldownTime(value) {
   return `Mở: ${timeStr} (còn ${hours}h ${mins}m)`;
 }
 
+function accountStatusPill(status) {
+  const s = String(status || 'UNKNOWN').toUpperCase();
+  if (s === 'HEALTHY') return { pillClass: 'healthy', label: 'READY' };
+  if (['DISABLED', 'EXPIRED', 'AUTH_REQUIRED'].includes(s)) return { pillClass: 'disabled', label: s };
+  if (['COOLDOWN', 'RATE_LIMITED'].includes(s)) return { pillClass: 'cooldown', label: s };
+  return { pillClass: 'partial', label: s };
+}
+
 function renderDeepSeekAccounts(accounts) {
   const list = $('#deepseek-account-list');
   if (!list) return;
   const markup = accounts.length ? accounts.map(a => {
     const isMuted = a.is_muted || (a.status === 'RATE_LIMITED' && a.cooldown_until);
-    let pillClass = 'partial';
-    let label = esc(a.status || 'UNKNOWN');
-    if (a.status === 'HEALTHY') {
-      pillClass = 'healthy';
-      label = 'READY';
-    } else if (isMuted) {
+    let { pillClass, label } = accountStatusPill(a.status);
+    if (isMuted) {
       pillClass = 'cooldown';
       const when = formatCooldownTime(a.cooldown_until);
       label = when ? `BỊ CHẶN (${when})` : 'BỊ CHẶN';
@@ -343,7 +358,7 @@ function renderDeepSeekAccounts(accounts) {
     <article class="account-card unified-account-card">
       <div class="account-primary-info">
         <h3 class="account-email">${esc(a.email || a.identity_id || a.id)}</h3>
-        <div class="account-badges"><span class="credential-pill ${pillClass}">${label}</span>
+        <div class="account-badges"><span class="credential-pill ${pillClass}">${esc(label)}</span>
           <span class="credential-meta-pill">${esc(a.max_concurrency)} slots</span></div>
       </div>
       <div class="account-actions-group">
@@ -371,17 +386,20 @@ async function loadDeepSeekAccounts() {
 function renderTikTokAccounts(accounts) {
   const list = $('#tiktok-account-list');
   if (!list) return;
-  const markup = accounts.length ? accounts.map(a => `
+  const markup = accounts.length ? accounts.map(a => {
+    const { pillClass, label } = accountStatusPill(a.status);
+    return `
     <article class="account-card unified-account-card">
       <div class="account-primary-info">
         <h3 class="account-email">${esc(a.identity_id || a.id)}</h3>
-        <div class="account-badges"><span class="credential-pill ${a.status === 'HEALTHY' ? 'healthy' : 'partial'}">${esc(a.status || 'UNKNOWN')}</span>
+        <div class="account-badges"><span class="credential-pill ${pillClass}">${esc(label)}</span>
           <span class="credential-meta-pill">${esc(a.max_concurrency)} slots</span></div>
       </div>
       <div class="account-actions-group">
         <button class="icon-button danger" data-tiktok-delete="${esc(a.identity_id)}" title="Xóa tài khoản TikTok">${icon('trash')}</button>
       </div>
-    </article>`).join('') : '<div class="empty-state">Chưa có tài khoản TikTok.</div>';
+    </article>`;
+  }).join('') : '<div class="empty-state">Chưa có tài khoản TikTok.</div>';
   if (markup !== lastTikTokMarkup) { list.innerHTML = markup; lastTikTokMarkup = markup; }
 }
 
@@ -1508,8 +1526,8 @@ $('#change-password-form')?.addEventListener('submit', async e => {
     if (errorEl) errorEl.textContent = 'Mật khẩu nhập lại không khớp.';
     return;
   }
-  if (newPass.length < 6) {
-    if (errorEl) errorEl.textContent = 'Mật khẩu phải có ít nhất 6 ký tự.';
+  if (newPass.length < 8) {
+    if (errorEl) errorEl.textContent = 'Mật khẩu phải có ít nhất 8 ký tự.';
     return;
   }
   try {
